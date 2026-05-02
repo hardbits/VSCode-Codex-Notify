@@ -8,7 +8,7 @@ function New-BackupFile {
     if (-not (Test-Path -LiteralPath $Path)) {
         return $null
     }
-asdsa
+
     $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
     $backupPath = "$Path.bak.$timestamp"
     Copy-Item -LiteralPath $Path -Destination $backupPath -Force
@@ -34,23 +34,45 @@ function Set-CodexNotifyConfig {
     }
 
     $notifyPattern = '(?m)^notify\s*=\s*\[.*\]\s*\r?\n?'
-    if ($content -match $notifyPattern) {
+    $installedNotifyPattern = '(?m)^notify\s*=\s*\["powershell",\s*"-NoProfile",\s*"-ExecutionPolicy",\s*"Bypass",\s*"-File",\s*".*codex-notify\.ps1"\]\s*\r?\n?'
+
+    $content = [System.Text.RegularExpressions.Regex]::Replace(
+        $content,
+        $installedNotifyPattern,
+        "",
+        [System.Text.RegularExpressions.RegexOptions]::None
+    )
+
+    $firstTableMatch = [System.Text.RegularExpressions.Regex]::Match($content, '(?m)^\s*\[.+\]\s*$')
+    $rootLength = $content.Length
+    if ($firstTableMatch.Success) {
+        $rootLength = $firstTableMatch.Index
+    }
+
+    $rootContent = $content.Substring(0, $rootLength)
+    $tableContent = $content.Substring($rootLength)
+
+    if ($rootContent -match $notifyPattern) {
         $updated = [System.Text.RegularExpressions.Regex]::Replace(
-            $content,
+            $rootContent,
             $notifyPattern,
             $NotifyLine + [Environment]::NewLine,
             1
-        )
+        ) + $tableContent
     } else {
-        if ($content.Length -gt 0 -and -not $content.EndsWith([Environment]::NewLine)) {
-            $content += [Environment]::NewLine
+        if ($rootContent.Length -gt 0 -and -not $rootContent.EndsWith([Environment]::NewLine)) {
+            $rootContent += [Environment]::NewLine
         }
 
-        if ($content.Length -gt 0) {
-            $content += [Environment]::NewLine
+        if ($rootContent.Length -gt 0) {
+            $rootContent += [Environment]::NewLine
         }
 
-        $updated = $content + $NotifyLine + [Environment]::NewLine
+        if ($tableContent.Length -gt 0) {
+            $updated = $rootContent + $NotifyLine + [Environment]::NewLine + [Environment]::NewLine + $tableContent
+        } else {
+            $updated = $rootContent + $NotifyLine + [Environment]::NewLine
+        }
     }
 
     Set-Content -LiteralPath $ConfigPath -Value $updated -Encoding UTF8
